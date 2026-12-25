@@ -1,0 +1,9 @@
+*.o
+build/
+main
+compile_command.json
+nob
+nob.old
+compile_commands.json
+.local_programs
+*.gch
