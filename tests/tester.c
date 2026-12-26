@@ -1,3 +1,8 @@
+#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
+
+
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -5,15 +10,32 @@
 #define BUILD_DIR "build"
 #endif /* ifndef BUILD_DIR */
 
+#define NOB_NO_ECHO
 #define NOB_IMPLEMENTATION
 #include "nob.h"
 
 static bool build_test(const char* test_path);
 static bool run_test(const char* test_path);
 static bool clear_dir(Walk_Entry walk_entry);
+#define RUN_TEST(PATH, PASSED, FAILED)                                                          \
+    do                                                                                          \
+    {                                                                                           \
+        const char* __full_path = (PATH);                                                       \
+        if ( !run_test(__full_path) )                                                           \
+        {                                                                                       \
+            (*(FAILED))++;                                                                      \
+            nob_log(WARNING, "test failed: %s.", __full_path);                                  \
+        }else                                                                                   \
+        {                                                                                       \
+            (*(PASSED))++;                                                                      \
+            nob_log(INFO, "test passed: %s.", __full_path);                                     \
+        }                                                                                       \
+    } while(0)
 
 int main(int argc, char *argv[])
 {
+    uint32_t passed = 0;
+    uint32_t failed = 0;
     GO_REBUILD_URSELF(argc, argv);
 
     set_log_handler(cancer_log_handler);
@@ -73,10 +95,7 @@ int main(int argc, char *argv[])
                 continue;
             }
 
-            if ( !run_test(dir.name) )
-            {
-                nob_log(WARNING, "test failed: %s. \n", dir.name);
-            }
+            RUN_TEST(dir.name, &passed, &failed);
         }
 
         dir_entry_close(dir);
@@ -93,15 +112,14 @@ int main(int argc, char *argv[])
                 continue;
             }
 
-            if ( !run_test(test_path) )
-            {
-                nob_log(WARNING, "test failed: %s\n", test_path);
-            }
+            RUN_TEST(test_path, &passed, &failed);
         }
     }
 
+    nob_log(INFO, "test results: Passed: %d\t Failed: %d", passed, failed);
 
-    return 0;
+
+    return failed;
 }
 
 static bool build_test(const char* test_path)
@@ -116,9 +134,13 @@ static bool build_test(const char* test_path)
     }
 
     nob_cc(&cmd);
-    nob_cc_flags(&cmd);
+    cmd_append(&cmd,"-Wall");
+    cmd_append(&cmd,"-Wextra");
     cmd_append(&cmd,"-Wconversion");
-    cmd_append(&cmd,"-std=c99");
+    cmd_append(&cmd,"-Werror");
+    cmd_append(&cmd,"-pedantic");
+    cmd_append(&cmd,"-std=c23");
+    cmd_append(&cmd,"-fsanitize=address,undefined");
     cmd_append(&cmd, temp_sprintf("%s/main.c", test_path));
     cmd_append(&cmd,"-o");
     cmd_append(&cmd, temp_sprintf("%s/%s", BUILD_DIR, test_path));
@@ -133,18 +155,23 @@ static bool run_test(const char* test_path)
 {
     bool res = false;
     Cmd cmd = {0};
-    const char* full_path = temp_sprintf("%s/%s", BUILD_DIR, test_path);
+    const char* pwd = get_current_dir_temp();
 
-    if ( !file_exists(full_path) || get_file_type(full_path) != FILE_REGULAR )
+    set_current_dir(BUILD_DIR);
+
+    if ( !file_exists(test_path) || get_file_type(test_path) != FILE_REGULAR )
     {
-        return false;
+        nob_log(ERROR, "invalid test: %s", test_path);
+        goto end;
     }
 
-    cmd_append(&cmd, full_path);
+    cmd_append(&cmd, temp_sprintf("./%s", test_path));
 
     res = cmd_run(&cmd);
 
+end:
     cmd_free(cmd);
+    set_current_dir(pwd);
     return res;
 }
 

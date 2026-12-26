@@ -1,0 +1,73 @@
+#define _POSIX_C_SOURCE 230809L
+#define _DEFAULT_SOURCE
+
+#include <stdint.h>
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wpedantic"
+#define NOB_NO_ECHO
+#define NOB_IMPLEMENTATION
+#include "nob.h"
+#pragma GCC diagnostic pop
+
+#define TEMP_FILE_CMP "temp_c.c"
+#define TEMP_FILE_SRC "ckeyboard.h"
+
+static const char to_compile[] =
+{
+#embed "./dummy.c"
+};
+
+static const char ckey_src[] =
+{
+#embed "../../src/ckeyboard.h"
+};
+
+static bool test_with_compiler(const char* compiler)
+{
+    bool res = false;
+    Cmd cmd = {0};
+
+#pragma GCC diagnostic push
+    cmd_append(&cmd, compiler);
+    cmd_append(&cmd, "-Wall");
+    cmd_append(&cmd, "-Wextra");
+    cmd_append(&cmd, "-Wconversion");
+    cmd_append(&cmd, "-Werror");
+    cmd_append(&cmd, "-pedantic");
+    cmd_append(&cmd, "-fsanitize=address,undefined");
+    cmd_append(&cmd, "--std=c99");
+
+    cmd_append(&cmd, TEMP_FILE_CMP);
+
+    cmd_append(&cmd, "-c");
+
+    res = cmd_run(&cmd, 0);
+
+
+    cmd_free(cmd);
+#pragma GCC diagnostic pop
+    return res;
+}
+
+int main(void)
+{
+    if ( !write_entire_file(TEMP_FILE_CMP, to_compile, sizeof(to_compile)) )
+    {
+        nob_log(ERROR, "Failed to generate temp file for test");
+        return -99;
+    }
+
+    if ( !write_entire_file(TEMP_FILE_SRC, ckey_src, sizeof(ckey_src)) )
+    {
+        nob_log(ERROR, "Failed to generate temp file for test");
+        return -99;
+    }
+
+    if ( !test_with_compiler("gcc") ) return 1;
+    if ( !test_with_compiler("clang") ) return 1;
+
+    return 0;
+}
