@@ -86,10 +86,10 @@ ckey_decode(const CKey_UserReqEncoded *const o_encoded, CKey_UserReq* const req)
 
 
 
-#ifdef CKEY_IMPLEMENTATION
+#ifdef CKEYBOARD_IMPLEMENTATION
 
 static inline bool is_big_endian(void);
-static inline int convert_little_to_big_endian(int num);
+static inline unsigned int swap_endian32(const unsigned int num);
 
 static inline bool is_valid_action(const unsigned int action);
 static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value);
@@ -99,7 +99,7 @@ ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
 {
     Ckey_Error res = Ckey_Error_None;
     CKey_UserReqEncoded encoded = 0;
-    int action = req->action, button = req->type, value = req->value;
+    uint32_t action = (uint32_t) req->action, button = (uint32_t) req->type, value = req->value;
 
     if ( !o_encoded || !req )
     {
@@ -120,9 +120,9 @@ ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
 
     if ( !is_big_endian() )
     {
-        action = convert_little_to_big_endian(action);
-        button = convert_little_to_big_endian(button);
-        value = convert_little_to_big_endian(value);
+        action = swap_endian32(action);
+        button = swap_endian32(button);
+        value = swap_endian32(value);
     }
 
     encoded |= CKEY_ACTION_MASK(action);
@@ -162,24 +162,27 @@ static inline bool is_big_endian(void)
     return *check == 0;
 }
 
-static inline int convert_little_to_big_endian(int num)
+static inline uint32_t swap_endian32(const uint32_t num)
 {
-    int temp = 0;
+    uint32_t temp = 0;
+#if defined(__GNUC__) ||  defined (__clang__)
+    temp = __builtin_bswap32(num);
+#else
     temp =
-        ( (num >> 24)   & 0xff )        |   // byte 3 to 0
-        ( (num << 8)    & 0xff0000 )    |   // byte 1 to 2
-        ( (num >> 8)    & 0xff00 )      |   // byte 2 to 1
-        ( (num << 24)   & 0xff000000 )  ;   // byte 0 to 3
-
+        ( (num >> 24) & 0xffu )        |   // byte 3 to 0
+        ( (num << 8)  & 0xff0000u )    |   // byte 1 to 2
+        ( (num >> 8)  & 0xff00u )      |   // byte 2 to 1
+        ( (num << 24) & 0xff000000u )  ;   // byte 0 to 3
+#endif
     return temp;
 }
 
 
-static inline bool is_valid_action(const unsigned int action)
+static inline bool is_valid_action(unsigned const int action)
 {
     bool res = false;
 
-    res = action >=0 && action < Ckey_Action_Count;
+    res = action < Ckey_Action_Count;
 
     return res;
 }
@@ -229,7 +232,7 @@ end:
     return res;
 }
 
-#endif /* ifdef CKEY_IMPLEMENTATION */
+#endif /* ifdef CKEYBOARD_IMPLEMENTATION */
 
 #ifdef __cplusplus
 }
