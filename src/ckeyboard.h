@@ -8,13 +8,19 @@
 #define CKEY_PREFIX
 #endif /* ifndef CKEY_PREFIX */
 
-#define CKEY_ACTION_OFFSET ( 0ULL )
-#define CKEY_BUTTON_OFFSET ( 1ULL )
-#define CKEY_BVALUE_OFFSET ( 2ULL )
+#define CKEY_V_MAJOR 1u
+#define CKEY_V_MINOR 0u
+#define CKEY_V_PATCH 0u
 
-#define CKEY_ACTION_MASK(VAL) ( (uint16_t) ( (VAL) << CKEY_ACTION_OFFSET ) )
-#define CKEY_BUTTON_MASK(VAL) ( (uint16_t) ( (VAL) << CKEY_BUTTON_OFFSET ) )
-#define CKEY_BVALUE_MASK(VAL) ( (uint16_t) ( (VAL) << CKEY_BVALUE_OFFSET ) )
+#define CKEY_VERSION ( (uint32_t) (CKEY_V_MAJOR << 16) | (CKEY_V_MINOR << 8) | (CKEY_V_PATCH << 0) )
+
+#define CKEY_ACTION_OFFSET ( 0U )
+#define CKEY_BUTTON_OFFSET ( 4U )
+#define CKEY_BVALUE_OFFSET ( 8U )
+
+#define CKEY_ACTION_MASK ( 0x000FU )
+#define CKEY_BUTTON_MASK ( 0x00F0U )
+#define CKEY_BVALUE_MASK ( 0xFF00U )
 
 #ifdef __cplusplus
 extern "C"
@@ -34,31 +40,47 @@ typedef enum
 
 typedef enum 
 {
-    Ckey_Button_Ualphabet    = 0,     // A,B,C,...,Z
-    Ckey_Button_Lalphabet    = 1,     // a,b,c,...,z
-    Ckey_Button_Numeric      = 2,     // 0,1,2,3,4,5,6,7,8,9
-    Ckey_Button_Special      = 3,     // LSHIFT,RSHIFT, LCTRL, RCTRL, LALT, RALT, PG_UP, ...
+    Ckey_Button_Ualphabet           = 0,     // A,B,C,...,Z
+    Ckey_Button_Lalphabet           = 1,     // a,b,c,...,z
+    Ckey_Button_Numeric             = 2,     // 0,1,2,3,4,5,6,7,8,9
+    Ckey_Button_Special             = 3,     // LSHIFT,RSHIFT, LCTRL, RCTRL, LALT, RALT, PG_UP, ...
     
     Ckey_Button_Count
 }Ckey_Button;
 
 typedef enum
 {
-    Ckey_Action_Press       = 0,
-    Ckey_Action_Release     = 1,
-    Ckey_Action_Click       = 2,
+    Ckey_Action_Press               = 0,
+    Ckey_Action_Release             = 1,
+    Ckey_Action_Click               = 2,
 
     Ckey_Action_Count
 }Ckey_Action;
 
 typedef enum
 {
-    Ckey_Special_LCtrl      = 0,
-    Ckey_Special_RCtrl      = 1,
-    Ckey_Special_LShift     = 2,
-    Ckey_Special_RShift     = 3,
-    Ckey_Special_LAlt       = 4,
-    Ckey_Special_RAlt       = 5,
+    Ckey_Number_0                   = 0,
+    Ckey_Number_1                   = 1,
+    Ckey_Number_2                   = 2,
+    Ckey_Number_3                   = 3,
+    Ckey_Number_4                   = 4,
+    Ckey_Number_5                   = 5,
+    Ckey_Number_6                   = 6,
+    Ckey_Number_7                   = 7,
+    Ckey_Number_8                   = 8,
+    Ckey_Number_9                   = 9,
+
+    Ckey_Number_Count
+}Ckey_Number;
+
+typedef enum
+{
+    Ckey_Special_LCtrl              = 0,
+    Ckey_Special_RCtrl              = 1,
+    Ckey_Special_LShift             = 2,
+    Ckey_Special_RShift             = 3,
+    Ckey_Special_LAlt               = 4,
+    Ckey_Special_RAlt               = 5,
 
     Ckey_Special_Count
 }Ckey_Special;
@@ -71,8 +93,18 @@ typedef struct
 {
     Ckey_Action action;
     Ckey_Button type;
-    CKey_Value value;
+    union Ckey_UserReqValue
+    {
+        Ckey_Number v_num;
+        Ckey_Special v_special;
+        char v_l_u_alph;
+
+        uint32_t raw;
+    }value;
 }CKey_UserReq;
+
+CKEY_PREFIX uint32_t
+ckey_version(void);
 
 CKEY_PREFIX Ckey_Error
 ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req);
@@ -94,12 +126,20 @@ static inline unsigned int swap_endian32(const unsigned int num);
 static inline bool is_valid_action(const unsigned int action);
 static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value);
 
+CKEY_PREFIX uint32_t
+ckey_version(void)
+{
+    return (CKEY_V_MAJOR << 16) | (CKEY_V_MINOR << 8) | (CKEY_V_PATCH << 0);
+}
+
 CKEY_PREFIX Ckey_Error
 ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
 {
     Ckey_Error res = Ckey_Error_None;
     CKey_UserReqEncoded encoded = 0;
-    uint32_t action = (uint32_t) req->action, button = (uint32_t) req->type, value = req->value;
+    uint32_t action = (uint32_t) req->action;
+    uint32_t button = (uint32_t) req->type;
+    uint32_t value = (uint32_t) req->value.raw;
 
     if ( !o_encoded || !req )
     {
@@ -118,17 +158,9 @@ ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
         goto end;
     }
 
-    if ( !is_big_endian() )
-    {
-        action = swap_endian32(action);
-        button = swap_endian32(button);
-        value = swap_endian32(value);
-    }
-
-    encoded |= CKEY_ACTION_MASK(action);
-    encoded |= CKEY_BUTTON_MASK(button);
-    encoded |= CKEY_BVALUE_MASK(value);
-
+    encoded |= (CKey_UserReqEncoded) ( action << CKEY_ACTION_OFFSET );
+    encoded |= (CKey_UserReqEncoded) ( button << CKEY_BUTTON_OFFSET );
+    encoded |= (CKey_UserReqEncoded) ( value << CKEY_BVALUE_OFFSET  ); 
 
     *o_encoded = encoded;
 
@@ -141,6 +173,7 @@ CKEY_PREFIX Ckey_Error
 ckey_decode(const CKey_UserReqEncoded *const encoded, CKey_UserReq* const o_req)
 {
     Ckey_Error res = Ckey_Error_None;
+    CKey_UserReqEncoded raw = *encoded;
 
     if ( !encoded || !o_req )
     {
@@ -148,6 +181,9 @@ ckey_decode(const CKey_UserReqEncoded *const encoded, CKey_UserReq* const o_req)
         goto end;
     }
 
+    o_req->action       = (Ckey_Action) (raw & CKEY_ACTION_MASK);
+    o_req->type         = (Ckey_Button) (raw & CKEY_BUTTON_MASK);
+    o_req->value.raw    = (uint32_t) (raw & CKEY_BVALUE_MASK);
 
 end:
     return res;
@@ -207,8 +243,8 @@ static inline Ckey_Error is_valid_button(const unsigned int button, const unsign
             }break;
         case Ckey_Button_Numeric:
             {
-                min = 0;
-                max = 9;
+                min = Ckey_Number_0;
+                max = Ckey_Number_9;
             }break;
         case Ckey_Button_Special:
             {
