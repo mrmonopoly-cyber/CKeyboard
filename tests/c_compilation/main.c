@@ -25,32 +25,7 @@ static const char ckey_src[] =
 #embed "../../src/ckeyboard.h"
 };
 
-static bool test_with_compiler(const char* compiler)
-{
-    bool res = false;
-    Cmd cmd = {0};
-
-#pragma GCC diagnostic push
-    cmd_append(&cmd, compiler);
-    cmd_append(&cmd, "-Wall");
-    cmd_append(&cmd, "-Wextra");
-    cmd_append(&cmd, "-Wconversion");
-    cmd_append(&cmd, "-Werror");
-    cmd_append(&cmd, "-pedantic");
-    cmd_append(&cmd, "-fsanitize=address,undefined");
-    cmd_append(&cmd, "--std=c99");
-
-    cmd_append(&cmd, TEMP_FILE_CMP);
-
-    cmd_append(&cmd, "-c");
-
-    res = cmd_run(&cmd, 0);
-
-
-    cmd_free(cmd);
-#pragma GCC diagnostic pop
-    return res;
-}
+static bool test_with_compiler(const char* compiler);
 
 int main(void)
 {
@@ -70,4 +45,31 @@ int main(void)
     if ( !test_with_compiler("clang") ) return 1;
 
     return 0;
+}
+
+static bool test_with_compiler(const char* compiler)
+{
+    bool res = false;
+    Cmd cmd = {0};
+
+    cmd_append(&cmd, compiler);
+    cmd_append(&cmd, "-Wall");
+    cmd_append(&cmd, "-Wextra");
+    cmd_append(&cmd, "-Wconversion");
+    cmd_append(&cmd, "-Werror");
+    cmd_append(&cmd, "-pedantic");
+    cmd_append(&cmd, "-fsanitize=address,undefined");
+    cmd_append(&cmd, "--std=c99");
+
+    cmd_append(&cmd, "-o", "main");
+
+    cmd_append(&cmd, TEMP_FILE_CMP);
+
+
+    res = cmd_run(&cmd, 0);
+
+
+    cmd_free(cmd);
+
+    return res;
 }

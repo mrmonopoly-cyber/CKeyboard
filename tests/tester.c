@@ -40,6 +40,8 @@ int main(int argc, char *argv[])
 
     set_log_handler(cancer_log_handler);
 
+    if ( !file_exists(BUILD_DIR) ) mkdir_if_not_exists(BUILD_DIR);
+
     if ( argc > 1 )
     {
         if ( !strcmp(argv[1],"-h") )
@@ -62,13 +64,23 @@ int main(int argc, char *argv[])
             if ( file_exists( nob_old ) ) delete_file(nob_old);
             if ( file_exists( nob ) ) delete_file(nob);
         }
+        else
+        {
+            for ( int i=1; i<argc; i++)
+            {
+                const char* test_path = argv[i];
 
-        return 0;
+                if ( !build_test(test_path) )
+                {
+                    nob_log(WARNING, "invalid test: %s. Skipping\n", test_path);
+                    continue;
+                }
+
+                RUN_TEST(test_path, &passed, &failed);
+            }
+        }
     }
-
-    if ( !file_exists(BUILD_DIR) ) mkdir_if_not_exists(BUILD_DIR);
-
-    if ( argc <= 1 ) //no argument passed. Do all of them
+    else //no argument passed. Do all of them
     {
         Dir_Entry dir = {0};
 
@@ -100,38 +112,27 @@ int main(int argc, char *argv[])
 
         dir_entry_close(dir);
     }
-    else
-    {
-        for ( int i=1; i<argc; i++)
-        {
-            const char* test_path = argv[1];
-
-            if ( !build_test(test_path) )
-            {
-                nob_log(WARNING, "invalid test: %s. Skipping\n", test_path);
-                continue;
-            }
-
-            RUN_TEST(test_path, &passed, &failed);
-        }
-    }
 
     nob_log(INFO, "test results: Passed: %d\t Failed: %d", passed, failed);
 
 
-    return failed;
+    return (int) failed;
 }
 
 static bool build_test(const char* test_path)
 {
     bool res = false;
     Cmd cmd = {0};
+    const char* test_dir = temp_sprintf("%s/%s", BUILD_DIR, test_path);
 
     if ( !file_exists(test_path) || get_file_type(test_path) != FILE_DIRECTORY )
     {
         nob_log(WARNING, "invalid test: %s. Skipping\n", test_path);
-        return false;
+        goto end;
     }
+
+    if ( !file_exists(test_dir) ) mkdir_if_not_exists(test_dir);
+
 
     nob_cc(&cmd);
     cmd_append(&cmd,"-Wall");
@@ -143,10 +144,11 @@ static bool build_test(const char* test_path)
     cmd_append(&cmd,"-fsanitize=address,undefined");
     cmd_append(&cmd, temp_sprintf("%s/main.c", test_path));
     cmd_append(&cmd,"-o");
-    cmd_append(&cmd, temp_sprintf("%s/%s", BUILD_DIR, test_path));
+    cmd_append(&cmd, temp_sprintf("%s/%s/%s", BUILD_DIR, test_path, test_path));
 
-    res = cmd_run(&cmd);
+    res = cmd_run(&cmd, 0);
 
+end:
     cmd_free(cmd);
     return res;
 }
@@ -156,8 +158,14 @@ static bool run_test(const char* test_path)
     bool res = false;
     Cmd cmd = {0};
     const char* pwd = get_current_dir_temp();
+    const char* test_dir = temp_sprintf("%s/%s", BUILD_DIR, test_path);
 
-    set_current_dir(BUILD_DIR);
+    if ( !file_exists(test_dir) )
+    {
+        nob_log(ERROR, "test %s does not exists", test_path);
+    }
+
+    set_current_dir(test_dir);
 
     if ( !file_exists(test_path) || get_file_type(test_path) != FILE_REGULAR )
     {
@@ -167,7 +175,7 @@ static bool run_test(const char* test_path)
 
     cmd_append(&cmd, temp_sprintf("./%s", test_path));
 
-    res = cmd_run(&cmd);
+    res = cmd_run(&cmd, 0);
 
 end:
     cmd_free(cmd);
