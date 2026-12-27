@@ -16,7 +16,6 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include <limits.h>
 
 #ifndef CKEY_PREFIX
 #define CKEY_PREFIX
@@ -35,6 +34,8 @@
 #define CKEY_ACTION_MASK ( 0x000FU )
 #define CKEY_BUTTON_MASK ( 0x00F0U )
 #define CKEY_BVALUE_MASK ( 0xFF00U )
+
+#define CKEY_ENCODED_SIZE ( 2U )
 
 #ifdef __cplusplus
 extern "C"
@@ -99,8 +100,11 @@ typedef enum
     Ckey_Special_Count
 }Ckey_Special;
 
-//INFO: big endian
-typedef uint16_t CKey_UserReqEncoded;
+//INFO: Wire format: most significant byte first.
+typedef struct
+{
+    uint8_t data[CKEY_ENCODED_SIZE];
+}CKey_UserReqEncoded;
 typedef uint8_t CKey_Value;
 
 typedef struct
@@ -113,9 +117,17 @@ typedef struct
         Ckey_Special v_special;
         char v_l_u_alph;
 
-        uint32_t raw;
+        uint8_t raw;
     }value;
 }CKey_UserReq;
+
+#if defined(__cplusplus)
+static_assert(sizeof(CKey_UserReqEncoded) == CKEY_ENCODED_SIZE,
+              "Invalid encoded request size");
+#else
+_Static_assert(sizeof(CKey_UserReqEncoded) == CKEY_ENCODED_SIZE,
+               "Invalid encoded request size");
+#endif
 
 CKEY_PREFIX uint32_t
 ckey_version(void);
@@ -124,7 +136,7 @@ CKEY_PREFIX Ckey_Error
 ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req);
 
 CKEY_PREFIX Ckey_Error
-ckey_decode(const CKey_UserReqEncoded *const o_encoded, CKey_UserReq* const req);
+ckey_decode(const CKey_UserReqEncoded o_encoded, CKey_UserReq* const req);
 
 
 
@@ -133,9 +145,6 @@ ckey_decode(const CKey_UserReqEncoded *const o_encoded, CKey_UserReq* const req)
 
 
 #ifdef CKEYBOARD_IMPLEMENTATION
-
-static inline bool is_big_endian(void);
-static inline unsigned int swap_endian32(const unsigned int num);
 
 static inline bool is_valid_action(const unsigned int action);
 static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value);
@@ -150,16 +159,18 @@ CKEY_PREFIX Ckey_Error
 ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
 {
     Ckey_Error res = Ckey_Error_None;
-    CKey_UserReqEncoded encoded = 0;
-    uint32_t action = (uint32_t) req->action;
-    uint32_t button = (uint32_t) req->type;
-    uint32_t value = (uint32_t) req->value.raw;
+    CKey_UserReqEncoded encoded = {0};
+    uint32_t action, button ,value;
 
     if ( !o_encoded || !req )
     {
         res = Ckey_Error_InvalidInput;
         goto end;
     }
+
+    action = (uint32_t) req->action;
+    button = (uint32_t) req->type;
+    value = (uint32_t) req->value.raw;
 
     if ( !is_valid_action(action) )
     {
@@ -172,9 +183,9 @@ ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
         goto end;
     }
 
-    encoded |= (CKey_UserReqEncoded) ( action << CKEY_ACTION_OFFSET );
-    encoded |= (CKey_UserReqEncoded) ( button << CKEY_BUTTON_OFFSET );
-    encoded |= (CKey_UserReqEncoded) ( value << CKEY_BVALUE_OFFSET  ); 
+    encoded.data[0] =
+        (uint8_t) (( action << CKEY_ACTION_OFFSET ) | ( button << CKEY_BUTTON_OFFSET ) );
+    encoded.data[1] = (uint8_t) ( value ); 
 
     *o_encoded = encoded;
 
@@ -184,49 +195,41 @@ end:
 }
 
 CKEY_PREFIX Ckey_Error
-ckey_decode(const CKey_UserReqEncoded *const encoded, CKey_UserReq* const o_req)
+ckey_decode(const CKey_UserReqEncoded encoded, CKey_UserReq* const o_req)
 {
     Ckey_Error res = Ckey_Error_None;
-    CKey_UserReqEncoded raw = *encoded;
+    CKey_UserReqEncoded raw;
+    unsigned int action, button, value;
 
-    if ( !encoded || !o_req )
+    if ( !o_req )
     {
         res = Ckey_Error_InvalidInput;
         goto end;
     }
 
-    o_req->action       = (Ckey_Action) ((raw & CKEY_ACTION_MASK) >> CKEY_ACTION_OFFSET);
-    o_req->type         = (Ckey_Button) ((raw & CKEY_BUTTON_MASK) >> CKEY_BUTTON_OFFSET);
-    o_req->value.raw    = (uint32_t) ((raw & CKEY_BVALUE_MASK) >> CKEY_BVALUE_OFFSET);
+    raw = encoded;
+    action  = (Ckey_Action) ((raw.data[0] & CKEY_ACTION_MASK) >> CKEY_ACTION_OFFSET);
+    button  = (Ckey_Button) ((raw.data[0] & CKEY_BUTTON_MASK) >> CKEY_BUTTON_OFFSET);
+    value   = (uint32_t) (raw.data[1] );
+
+    if ( !is_valid_action( action ) )
+    {
+        res = Ckey_Error_InvalidAction;
+        goto end;
+    }
+
+    if ( (res = is_valid_button( button, value )) != Ckey_Error_None )
+    {
+        goto end;
+    }
+
+    o_req->action       = (Ckey_Action) action;
+    o_req->type         = (Ckey_Button) button;
+    o_req->value.raw    = (uint8_t) value;
 
 end:
     return res;
 }
-
-static inline bool is_big_endian(void)
-{
-    int temp = 0x1;
-
-    char *check = (char *)&temp;
-
-    return *check == 0;
-}
-
-static inline uint32_t swap_endian32(const uint32_t num)
-{
-    uint32_t temp = 0;
-#if defined(__GNUC__) ||  defined (__clang__)
-    temp = __builtin_bswap32(num);
-#else
-    temp =
-        ( (num >> 24) & 0xffu )        |   // byte 3 to 0
-        ( (num << 8)  & 0xff0000u )    |   // byte 1 to 2
-        ( (num >> 8)  & 0xff00u )      |   // byte 2 to 1
-        ( (num << 24) & 0xff000000u )  ;   // byte 0 to 3
-#endif
-    return temp;
-}
-
 
 static inline bool is_valid_action(unsigned const int action)
 {
@@ -240,8 +243,7 @@ static inline bool is_valid_action(unsigned const int action)
 static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value)
 {
     Ckey_Error res = Ckey_Error_None;
-    unsigned int min = UINT_MAX;
-    unsigned int max = 0;
+    unsigned int min, max;
 
     switch ( (Ckey_Button) button)
     {
@@ -266,6 +268,7 @@ static inline Ckey_Error is_valid_button(const unsigned int button, const unsign
                 max = Ckey_Special_Count - 1;
             }break;
         case Ckey_Button_Count:
+        default:
             {
                 res = Ckey_Error_InvalidButtType;
                 goto end;
