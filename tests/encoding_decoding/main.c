@@ -42,7 +42,7 @@ static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph)
 {
     Ckey_Error res = Ckey_Error_None;
 
-    CKey_UserReqEncoded expected = (CKey_UserReqEncoded) ((ulalph << 8u) | (!uppercase <<  4));
+    CKey_UserReqEncoded expected = { .data = { (uint8_t) (!uppercase <<  4), (uint8_t) ulalph } };
     CKey_UserReqEncoded o_encoded = {0};
     CKey_UserReq ureq = {
         .action = Ckey_Action_Press,
@@ -55,10 +55,14 @@ static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph)
         goto end;
     }
 
-    if ( o_encoded != expected )
+
+    if ( memcmp(&o_encoded, &expected, sizeof(expected)) )
     {
-        fprintf(stderr, "error encoding %s charachter %c. Expected: %#x, given: %#x\n",
-                uppercase ? "upper" : "lower", ulalph, expected, o_encoded);
+        fprintf(stderr, "error encoding %s charachter %c. Expected: %#x,%#x , given: %#x, %#x\n",
+                uppercase ? "upper" : "lower", ulalph,
+                expected.data[0], expected.data[1],
+                o_encoded.data[0], o_encoded.data[1]
+                );
         res = Ckey_Error_Count;
         goto end;
     }
@@ -76,7 +80,7 @@ static Ckey_Error encode_number(const Ckey_Number num)
 {
     Ckey_Error res = Ckey_Error_None;
 
-    CKey_UserReqEncoded expected = (CKey_UserReqEncoded) ((num << 8u) | 0x0020);
+    CKey_UserReqEncoded expected = { .data = { 0x20, (uint8_t) num, } };
     CKey_UserReqEncoded o_encoded = {0};
     CKey_UserReq ureq = {
         .action = Ckey_Action_Press,
@@ -89,10 +93,13 @@ static Ckey_Error encode_number(const Ckey_Number num)
         goto end;
     }
 
-    if ( o_encoded != expected )
+    if ( memcmp(&o_encoded, &expected, sizeof(expected)) )
     {
-        fprintf(stderr, "error encoding number: %d. Expected: %#x, given: %#x\n",
-                num, expected, o_encoded);
+        fprintf(stderr, "error encoding number: %d. Expected: %#x, %#x, given: %#x, %#x\n",
+                num,
+                expected.data[0], expected.data[1],
+                o_encoded.data[0], o_encoded.data[1]
+                );
         res = Ckey_Error_Count;
         goto end;
     }
@@ -111,7 +118,7 @@ static Ckey_Error check_decode(const CKey_UserReq expected, const CKey_UserReqEn
     Ckey_Error res = Ckey_Error_None;
     CKey_UserReq o_decoded = {0};
 
-    if ( (res = ckey_decode(&encoded, &o_decoded)) != Ckey_Error_None )
+    if ( (res = ckey_decode(encoded, &o_decoded)) != Ckey_Error_None )
     {
         goto end;
     }
