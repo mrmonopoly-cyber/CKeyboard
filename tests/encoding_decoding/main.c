@@ -1,9 +1,11 @@
 #include <stdio.h>
+#include <string.h>
 #define CKEYBOARD_IMPLEMENTATION
 #include "../../src/ckeyboard.h"
 
 static Ckey_Error encode_number(const Ckey_Number num);
 static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph);
+static Ckey_Error check_decode(const CKey_UserReq expected, const CKey_UserReqEncoded encoded);
 
 int main(void)
 {
@@ -11,7 +13,7 @@ int main(void)
 
     for ( Ckey_Number n=Ckey_Number_0; n<Ckey_Number_Count; n++ )
     {
-        if ( (res = encode_number(n)) != Ckey_Error_None )
+        if ( (res = (int) encode_number(n)) != Ckey_Error_None )
         {
             return res;
         }
@@ -19,7 +21,7 @@ int main(void)
 
     for ( char lc='a'; lc<'z'; lc++ )
     {
-        if ( (res = encode_ulalph(false, lc)) != Ckey_Error_None )
+        if ( (res = (int) encode_ulalph(false, lc)) != Ckey_Error_None )
         {
             return res;
         }
@@ -27,7 +29,7 @@ int main(void)
 
     for ( char uc='A'; uc<'Z'; uc++ )
     {
-        if ( (res = encode_ulalph(true, uc)) != Ckey_Error_None )
+        if ( (res = (int) encode_ulalph(true, uc)) != Ckey_Error_None )
         {
             return res;
         }
@@ -40,7 +42,7 @@ static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph)
 {
     Ckey_Error res = Ckey_Error_None;
 
-    CKey_UserReqEncoded expected = ((CKey_UserReqEncoded) ulalph << 8u) | (!uppercase <<  4) ;
+    CKey_UserReqEncoded expected = (CKey_UserReqEncoded) ((ulalph << 8u) | (!uppercase <<  4));
     CKey_UserReqEncoded o_encoded = {0};
     CKey_UserReq ureq = {
         .action = Ckey_Action_Press,
@@ -50,7 +52,7 @@ static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph)
 
     if ( (res = ckey_encode(&o_encoded, &ureq)) != Ckey_Error_None )
     {
-        return res;
+        goto end;
     }
 
     if ( o_encoded != expected )
@@ -58,9 +60,15 @@ static Ckey_Error encode_ulalph(const bool uppercase, const char ulalph)
         fprintf(stderr, "error encoding %s charachter %c. Expected: %#x, given: %#x\n",
                 uppercase ? "upper" : "lower", ulalph, expected, o_encoded);
         res = Ckey_Error_Count;
+        goto end;
     }
 
+    if ( (res = check_decode(ureq, o_encoded)) != Ckey_Error_None )
+    {
+        goto end;
+    }
 
+end:
     return res;
 }
 
@@ -68,7 +76,7 @@ static Ckey_Error encode_number(const Ckey_Number num)
 {
     Ckey_Error res = Ckey_Error_None;
 
-    CKey_UserReqEncoded expected = ((CKey_UserReqEncoded) num << 8u) | 0x0020 ;
+    CKey_UserReqEncoded expected = (CKey_UserReqEncoded) ((num << 8u) | 0x0020);
     CKey_UserReqEncoded o_encoded = {0};
     CKey_UserReq ureq = {
         .action = Ckey_Action_Press,
@@ -78,15 +86,50 @@ static Ckey_Error encode_number(const Ckey_Number num)
 
     if ( (res = ckey_encode(&o_encoded, &ureq)) != Ckey_Error_None )
     {
-        return res;
+        goto end;
     }
 
     if ( o_encoded != expected )
     {
-        fprintf(stderr, "error encoding number. Expected: %#x, given: %#x\n", expected, o_encoded);
+        fprintf(stderr, "error encoding number: %d. Expected: %#x, given: %#x\n",
+                num, expected, o_encoded);
         res = Ckey_Error_Count;
+        goto end;
     }
 
+    if ( (res = check_decode(ureq, o_encoded)) != Ckey_Error_None )
+    {
+        goto end;
+    }
 
+end:
+    return res;
+}
+
+static Ckey_Error check_decode(const CKey_UserReq expected, const CKey_UserReqEncoded encoded)
+{
+    Ckey_Error res = Ckey_Error_None;
+    CKey_UserReq o_decoded = {0};
+
+    if ( (res = ckey_decode(&encoded, &o_decoded)) != Ckey_Error_None )
+    {
+        goto end;
+    }
+
+    if ( memcmp(&o_decoded, &expected, sizeof(expected)) )
+    {
+        fprintf(stderr,
+                "error decoding. "
+                "Expected: action: %d, type: %d, value: %d, "
+                "given: action: %d, type: %d, value: %d"
+                "\n",
+                expected.action, expected.type, expected.value.raw,
+                o_decoded.action, o_decoded.type, o_decoded.value.raw
+               );
+        res = Ckey_Error_Count;
+        goto end;
+    }
+
+end:
     return res;
 }
