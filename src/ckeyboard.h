@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <assert.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -21,19 +22,18 @@
 #define CKEY_PREFIX
 #endif /* ifndef CKEY_PREFIX */
 
+#if defined(__cplusplus)
+#define CKEY_STATIC_ASSERT static_assert
+#else
+#define CKEY_STATIC_ASSERT _Static_assert
+#endif
+
 #define CKEY_V_MAJOR 1u
 #define CKEY_V_MINOR 0u
 #define CKEY_V_PATCH 0u
 
-#define CKEY_VERSION ( (uint32_t) (CKEY_V_MAJOR << 16) | (CKEY_V_MINOR << 8) | (CKEY_V_PATCH << 0) )
-
 #define CKEY_ACTION_OFFSET ( 0U )
 #define CKEY_BUTTON_OFFSET ( 4U )
-#define CKEY_BVALUE_OFFSET ( 8U )
-
-#define CKEY_ACTION_MASK ( 0x000FU )
-#define CKEY_BUTTON_MASK ( 0x00F0U )
-#define CKEY_BVALUE_MASK ( 0xFF00U )
 
 #define CKEY_ENCODED_SIZE ( 2U )
 
@@ -50,10 +50,12 @@ typedef enum
     Ckey_Error_InvalidButtType      = 3,
     Ckey_Error_InvalidButtValue     = 4,
 
+    Ckey_Error_Unexpected           = 5,
+
     Ckey_Error_Count
 }Ckey_Error;
 
-typedef enum 
+typedef enum
 {
     Ckey_Button_Ualphabet           = 0,     // A,B,C,...,Z
     Ckey_Button_Lalphabet           = 1,     // a,b,c,...,z
@@ -100,7 +102,6 @@ typedef enum
     Ckey_Special_Count
 }Ckey_Special;
 
-//INFO: Wire format: most significant byte first.
 typedef struct
 {
     uint8_t data[CKEY_ENCODED_SIZE];
@@ -115,19 +116,17 @@ typedef struct
     {
         Ckey_Number v_num;
         Ckey_Special v_special;
-        char v_l_u_alph;
-
-        uint8_t raw;
+        CKey_Value v_l_u_alph;
     }value;
 }CKey_UserReq;
 
-#if defined(__cplusplus)
-static_assert(sizeof(CKey_UserReqEncoded) == CKEY_ENCODED_SIZE,
-              "Invalid encoded request size");
-#else
-_Static_assert(sizeof(CKey_UserReqEncoded) == CKEY_ENCODED_SIZE,
-               "Invalid encoded request size");
-#endif
+CKEY_STATIC_ASSERT(sizeof(CKey_UserReqEncoded) == CKEY_ENCODED_SIZE,
+        "Invalid encoded request size");
+CKEY_STATIC_ASSERT(Ckey_Action_Count <= 0x10, "Exceded Action max number");
+CKEY_STATIC_ASSERT(Ckey_Button_Count <= 0x10, "Exceded Button type max number");
+
+CKEY_STATIC_ASSERT(Ckey_Number_Count <= 0x100, "Exceded number Character max number");
+CKEY_STATIC_ASSERT(Ckey_Special_Count <= 0x100, "Exceded special Character max number");
 
 CKEY_PREFIX uint32_t
 ckey_version(void);
@@ -141,13 +140,17 @@ ckey_decode(const CKey_UserReqEncoded o_encoded, CKey_UserReq* const req);
 
 
 
-
-
-
 #ifdef CKEYBOARD_IMPLEMENTATION
 
-static inline bool is_valid_action(const unsigned int action);
-static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value);
+#ifdef __cplusplus
+#error "The implementation must be compiled as C; only the interface supports C++."
+#endif
+
+static inline bool
+ckey_is_valid_action(const unsigned int action);
+
+static inline Ckey_Error
+ckey_is_valid_button(const unsigned int button, const unsigned int value);
 
 CKEY_PREFIX uint32_t
 ckey_version(void)
@@ -170,15 +173,41 @@ ckey_encode(CKey_UserReqEncoded *const o_encoded, const CKey_UserReq* const req)
 
     action = (uint32_t) req->action;
     button = (uint32_t) req->type;
-    value = (uint32_t) req->value.raw;
 
-    if ( !is_valid_action(action) )
+    if ( !ckey_is_valid_action(action) )
     {
         res = Ckey_Error_InvalidAction;
         goto end;
     }
 
-    if ( (res = is_valid_button(button, value)) != Ckey_Error_None )
+    switch ( ( Ckey_Button) req->type )
+    {
+
+        case Ckey_Button_Ualphabet:
+            {
+                value = (uint32_t) req->value.v_l_u_alph;
+            }break;
+        case Ckey_Button_Lalphabet:
+            {
+                value = (uint32_t) req->value.v_l_u_alph;
+            }break;
+        case Ckey_Button_Numeric:
+            {
+                value = (uint32_t) req->value.v_num;
+            }break;
+        case Ckey_Button_Special:
+            {
+                value = (uint32_t) req->value.v_special;
+            }break;
+        case Ckey_Button_Count:
+        default:
+            {
+                res = Ckey_Error_InvalidButtType;
+                goto end;
+            }break;
+    }
+
+    if ( (res = ckey_is_valid_button(button, value)) != Ckey_Error_None )
     {
         goto end;
     }
@@ -198,8 +227,9 @@ CKEY_PREFIX Ckey_Error
 ckey_decode(const CKey_UserReqEncoded encoded, CKey_UserReq* const o_req)
 {
     Ckey_Error res = Ckey_Error_None;
-    CKey_UserReqEncoded raw;
+    CKey_UserReq decoded = {0};
     unsigned int action, button, value;
+
 
     if ( !o_req )
     {
@@ -207,31 +237,53 @@ ckey_decode(const CKey_UserReqEncoded encoded, CKey_UserReq* const o_req)
         goto end;
     }
 
-    raw = encoded;
-    action  = (Ckey_Action) ((raw.data[0] & CKEY_ACTION_MASK) >> CKEY_ACTION_OFFSET);
-    button  = (Ckey_Button) ((raw.data[0] & CKEY_BUTTON_MASK) >> CKEY_BUTTON_OFFSET);
-    value   = (uint32_t) (raw.data[1] );
+    action  = (encoded.data[0] >> CKEY_ACTION_OFFSET) & 0x0F;
+    button  = (encoded.data[0] >> CKEY_BUTTON_OFFSET) & 0x0F;
+    value   = (uint32_t) (encoded.data[1] );
 
-    if ( !is_valid_action( action ) )
+    if ( !ckey_is_valid_action( action ) )
     {
         res = Ckey_Error_InvalidAction;
         goto end;
     }
 
-    if ( (res = is_valid_button( button, value )) != Ckey_Error_None )
+    if ( (res = ckey_is_valid_button( button, value)) != Ckey_Error_None )
     {
         goto end;
     }
 
-    o_req->action       = (Ckey_Action) action;
-    o_req->type         = (Ckey_Button) button;
-    o_req->value.raw    = (uint8_t) value;
+    decoded.action       = (Ckey_Action) action;
+    decoded.type         = (Ckey_Button) button;
+    switch ( (Ckey_Button) button )
+    {
+
+        case Ckey_Button_Ualphabet:
+        case Ckey_Button_Lalphabet:
+            {
+                decoded.value.v_l_u_alph = (CKey_Value) value;
+            }break;
+        case Ckey_Button_Numeric:
+            {
+                decoded.value.v_num= (Ckey_Number) value;
+            }break;
+        case Ckey_Button_Special:
+            {
+                decoded.value.v_special = (Ckey_Special) value;
+            }break;
+        default:
+            assert(0 && "unreachable");
+            res = Ckey_Error_Unexpected;
+            goto end;
+    }
+
+    *o_req = decoded;
 
 end:
     return res;
 }
 
-static inline bool is_valid_action(unsigned const int action)
+static inline bool
+ckey_is_valid_action(unsigned const int action)
 {
     bool res = false;
 
@@ -240,7 +292,8 @@ static inline bool is_valid_action(unsigned const int action)
     return res;
 }
 
-static inline Ckey_Error is_valid_button(const unsigned int button, const unsigned int value)
+static inline Ckey_Error
+ckey_is_valid_button(const unsigned int button, const unsigned int value)
 {
     Ckey_Error res = Ckey_Error_None;
     unsigned int min, max;
