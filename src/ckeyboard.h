@@ -195,9 +195,9 @@ ckey_decode(const CKey_UserReqEncoded *const encoded, CKey_UserReq* const o_req)
         goto end;
     }
 
-    o_req->action       = (Ckey_Action) (raw & CKEY_ACTION_MASK);
-    o_req->type         = (Ckey_Button) (raw & CKEY_BUTTON_MASK);
-    o_req->value.raw    = (uint32_t) (raw & CKEY_BVALUE_MASK);
+    o_req->action       = (Ckey_Action) ((raw & CKEY_ACTION_MASK) >> CKEY_ACTION_OFFSET);
+    o_req->type         = (Ckey_Button) ((raw & CKEY_BUTTON_MASK) >> CKEY_BUTTON_OFFSET);
+    o_req->value.raw    = (uint32_t) ((raw & CKEY_BVALUE_MASK) >> CKEY_BVALUE_OFFSET);
 
 end:
     return res;
